@@ -52,7 +52,7 @@ jobs:
       LOCALE: ${{ inputs.locale }}
       SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           path: runner
           persist-credentials: false
@@ -64,7 +64,7 @@ jobs:
           echo "LOG=$RUNNER_TEMP/task.log" >> "$GITHUB_ENV"
 
       - name: Check out the private source
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           repository: ${{ inputs.repo }}
           ref: ${{ inputs.ref }}
