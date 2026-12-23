@@ -16,16 +16,16 @@ on:
         required: true
         type: string
       task:
-        description: test = lint + unit/UI tests; screenshots = App Store captures; gallery = UI gallery thumbnails; release = Prod archive uploaded to TestFlight (app's scripts/release_testflight.sh, never submits)
+        description: test = lint + unit/UI tests; screenshots = App Store captures; gallery = UI gallery thumbnails; release = Prod archive uploaded to TestFlight (app's scripts/release_testflight.sh, never submits); godot-ipa = Godot iOS export to an unsigned .ipa for Sideloadly, pushed to the private repo's ipa branch
         type: choice
-        options: [test, screenshots, gallery, release]
+        options: [test, screenshots, gallery, release, godot-ipa]
         default: test
       locale:
         type: choice
         options: [vi, en]
         default: vi
       scheme:
-        description: Test scheme (default <RepoName>-Dev)
+        description: Test scheme (default <RepoName>-Dev). For godot-ipa, the Xcode project name Godot exports (default the repo name in CamelCase, lumi-grid -> LumiGrid)
         type: string
         default: ''
 
@@ -131,6 +131,48 @@ jobs:
                 && git -c user.name=ios-build-runner -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit --quiet -m "ui-gallery: runner $GITHUB_RUN_ID" \
                 && git -c http.extraheader="$auth" push --quiet --force "https://github.com/$REPO.git" flat:ui-gallery >/dev/null 2>&1) \
                 && echo "gallery: runs/runner-$GITHUB_RUN_ID on the private ui-gallery branch" || { echo "gallery: failed"; exit 1; }
+              ;;
+            godot-ipa)
+              # Godot version: the private repo's own ios-sideload.yml GODOT_VERSION, else 4.8.
+              gv=$(sed -n 's/^ *GODOT_VERSION: *"\{0,1\}\([0-9.]*\)"\{0,1\}.*/\1/p' .github/workflows/ios-sideload.yml 2>/dev/null | head -1)
+              gv=${gv:-4.8}
+              proj=$(dirname "$(find . -name project.godot -not -path '*/.godot/*' | head -1)")
+              [ -f "$proj/export_presets.cfg" ] || { echo "godot-ipa: no project.godot with export_presets.cfg"; exit 1; }
+              app="${SCHEME_INPUT:-$(echo "$name" | awk -F'[-_]' '{for(i=1;i<=NF;i++) printf toupper(substr($i,1,1)) substr($i,2)}')}"
+              base="https://github.com/godotengine/godot/releases/download/${gv}-stable"
+              gb=$(mktemp -d)
+              { curl -fsSL -o "$gb/godot.zip" "$base/Godot_v${gv}-stable_macos.universal.zip" \
+                && unzip -q "$gb/godot.zip" -d "$gb" \
+                && curl -fsSL -o "$gb/tpl.tpz" "$base/Godot_v${gv}-stable_export_templates.tpz"; } >>"$LOG" 2>&1 \
+                || { echo "godot-ipa: could not download Godot $gv"; exit 1; }
+              T="$HOME/Library/Application Support/Godot/export_templates/${gv}.stable"
+              mkdir -p "$T" && unzip -q -j "$gb/tpl.tpz" templates/ios.zip -d "$T" && echo "${gv}.stable" > "$T/version.txt"
+              GODOT="$gb/Godot.app/Contents/MacOS/Godot"
+              sudo gem install xcodeproj --no-document >>"$LOG" 2>&1 || true
+              # Unsigned export: Sideloadly signs it with the user's own Apple ID; test ads stay on.
+              ( cd "$proj"
+                sed -i '' 's/^application\/app_store_team_id=.*/application\/app_store_team_id="AAAAAAAAAA"/' export_presets.cfg
+                sed -i '' 's/^application\/bundle_identifier=.*/application\/bundle_identifier="com.lumigrid.sideload"/' export_presets.cfg
+                V=$(sed -n 's/^config\/version="\(.*\)"/\1/p' project.godot)
+                [ -n "$V" ] && sed -i '' "s/^application\/short_version=.*/application\/short_version=\"$V\"/" export_presets.cfg
+                sed -i '' "s/^application\/version=.*/application\/version=\"$GITHUB_RUN_NUMBER\"/" export_presets.cfg
+                "$GODOT" --headless --path . --import || true
+                mkdir -p build/ios
+                "$GODOT" --headless --path . --export-release "iOS" "build/ios/$app.ipa"
+                test -d "build/ios/$app.xcodeproj" ) >>"$LOG" 2>&1 && echo "godot export: ok" || { echo "godot export: failed"; exit 1; }
+              xcodebuild -project "$proj/build/ios/$app.xcodeproj" -scheme "$app" -configuration Release \
+                -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/$app.xcarchive" \
+                CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" archive >>"$LOG" 2>&1 \
+                && test -d "$RUNNER_TEMP/$app.xcarchive/Products/Applications" && echo "xcode archive: ok" || { echo "xcode archive: failed"; exit 1; }
+              pub=$(mktemp -d); mkdir -p "$pub/Payload"
+              cp -R "$RUNNER_TEMP/$app.xcarchive/Products/Applications/"*.app "$pub/Payload/"
+              (cd "$pub" && zip -qry "$app.ipa" Payload && rm -rf Payload \
+                && printf 'Built by ios-build-runner run %s from %s@%s (Godot %s). Unsigned: install with Sideloadly.\n' "$GITHUB_RUN_ID" "$REPO" "$(git -C "$GITHUB_WORKSPACE/src" rev-parse --short HEAD)" "$gv" > README.txt)
+              auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SOURCE_TOKEN" | base64 | tr -d '\n')"
+              (cd "$pub" && git init --quiet -b ipa && git add -A \
+                && git -c user.name=ios-build-runner -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit --quiet -m "ipa: runner $GITHUB_RUN_ID" \
+                && git -c http.extraheader="$auth" push --quiet --force "https://github.com/$REPO.git" ipa:ipa >/dev/null 2>&1) \
+                && echo "ipa: $app.ipa on the private ipa branch" || { echo "ipa: push failed"; exit 1; }
               ;;
           esac
 

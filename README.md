@@ -7,6 +7,7 @@ Public repo with **workflow files only**. It builds the owner's private iOS app 
 - `test`: xcodegen, SwiftLint `--strict`, `xcodebuild test` on the `<Repo>-Dev` scheme.
 - `screenshots`: the app's `scripts/screenshots.sh` for `locale`, then commits `appstore/raw/<locale>` to `ref` in the private repo.
 - `gallery`: `UIGalleryTests`, thumbnails pushed to the private repo's `ui-gallery` branch.
+- `godot-ipa`: Godot iOS export (version from the private repo's `ios-sideload.yml`, else 4.8) archived without signing into an `.ipa` for Sideloadly, force-pushed to the private repo's `ipa` branch. `scheme` sets the exported Xcode project name (default: repo name in CamelCase).
 
 Results: a commit status `runner/<task>` on the private commit, the full log on the private `runner-logs` branch (`runs/<run id>/`). This repo's own log shows pass/fail lines only.
 
