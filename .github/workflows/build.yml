@@ -44,6 +44,8 @@ concurrency:
 jobs:
   build:
     runs-on: ${{ inputs.runner || 'macos-26' }}
+    # SOURCE_TOKEN is kept as a secret of the BuildKey environment, not a repository secret.
+    environment: BuildKey
     timeout-minutes: 60
     env:
       REPO: ${{ inputs.repo }}
